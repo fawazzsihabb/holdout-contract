@@ -1,1 +1,160 @@
 # holdout-contract
+
+**A test set you can prove — deterministic, grouped, and identical in Python and JavaScript.**
+
+Most leakage isn't exotic. It's a row-level split on data whose rows come in groups, or a test set that lives in a file the serving system has never heard of. Both are invisible: your metrics look *better*, nothing throws, and you find out in production.
+
+This library makes holdout membership a pure function of the entity ID:
+
+```python
+is_holdout(key) = int(sha1(normalize(key))[:8], 16) % 100 < pct
+```
+
+No stored split. No seed to lose. No file to sync between a training job and a serving system.
+
+---
+
+## What that buys you
+
+Run `python demo/01_group_leakage.py` — 800 synthetic patients, 6 measurements each, label attached to the *patient*:
+
+```
+  random k-fold    (LEAKY)   AUC 0.988 ± 0.001
+  grouped k-fold   (honest)  AUC 0.817 ± 0.021  (5 folds)
+  holdout contract (honest)  AUC 0.775         (1 split)
+
+  Illusion from row-level splitting: +0.172 AUC
+  Contract held out 990 rows / 165 patients (20.6% of patients, target 20%)
+```
+
+**0.988 is a mirage.** The model memorised patients it had already seen from a different angle. Nothing in the pipeline could have told you — the only symptom is a number that looks great.
+
+That third line is a *single* draw, so it carries grouped CV's fold-to-fold spread (±0.021) and here it landed low. It is not a more precise estimate than k-fold, and the demo says so rather than quietly banking the flattering reading. **Use CV to estimate; use the contract to quarantine.** Different questions.
+
+### Four properties that a shuffled split doesn't have
+
+| | Why it matters |
+|---|---|
+| **Stateless** | Any process, any language, any machine answers identically from the ID alone. |
+| **Order-independent** | New entities never move existing ones. A model trained last month is still evaluable today. |
+| **Monotone** | Raising `pct` only ever *adds*. Tightening 20% → 30% can't retroactively contaminate anything. |
+| **Grouped** | Every row of an entity lands on the same side. This is the actual leakage defence. |
+
+Shrinking is refused outright, because entities released back into training may already have been used to evaluate — contamination that leaves no trace:
+
+```python
+HoldoutContract(30).widened_to(20)   # ValueError: refusing to shrink the holdout
+```
+
+---
+
+## The contract is enforced, not promised
+
+Two implementations of one predicate will drift. The only question is whether you learn it from a test or from a quietly poisoned model six months later.
+
+`tests/vectors.json` is the contract written as data; both language suites assert against it. On top of that, `tests/test_parity.py` fuzzes 2,000 generated keys × 4 percentages through Python *and* through a `node` subprocess, comparing every answer.
+
+Both layers earn their place. Mutating the JS implementation three ways:
+
+| Mutation | Fixed vectors | Fuzzing |
+|---|---|---|
+| drop whitespace collapse in `normalizeKey` | caught | caught |
+| `<` → `<=` in `isHoldout` | **missed** | caught |
+| 8 → 7 hex chars in `bucketOf` | caught | caught |
+
+The off-by-one survives every hand-written vector and is caught only by fuzzing. That's the one that would have shipped.
+
+CI runs both runtimes **in the same job** and fails if any parity test *skips* — a parity suite that silently skips is a false green, which is worse than not having one.
+
+---
+
+## Honest tuning
+
+A decision rule's knobs — threshold, aggregation, minimum confidence — are often the cheapest accuracy win available, and the easiest place to fool yourself. Sweep 24 variants, report the winner's score, and you've reported the maximum of 24 noisy draws.
+
+`select_on_train` makes that structurally impossible: the holdout scorer isn't called until the choice is already made. From `demo/02_honest_tuning.py`:
+
+```
+  Selecting on the holdout (WRONG):
+    threshold 0.70 -> holdout error 0.2212
+    ...which is the minimum of 13 noisy draws, not an estimate of anything.
+
+  Selecting on train, reporting holdout (HONEST):
+    chose 0.65: train 0.2624, holdout 0.2468 (optimism -0.0156)
+    incumbent 0.5: holdout 0.4038 (change -0.1571)
+
+    Selection bias avoided: -0.0256
+
+  Incumbent 0.50 vs chosen 0.65, on holdout patients:
+    difference +0.1571 [+0.0737, +0.2405] (95% CI, n=78) — significant
+```
+
+`paired_bootstrap` resamples **units, not predictions**, preserving the pairing between the two models. That's what makes the interval tight enough to detect a consistent small edge buried in large between-unit variance — `tests/` asserts exactly that case.
+
+Ties resolve toward the incumbent. A sweep that found nothing shouldn't churn production.
+
+---
+
+## Fail closed
+
+Real pipelines leak records that have lost their entity key — renamed by hand, exported by an older tool, arrived by a different route. For those, "is this in my test set?" is genuinely unanswerable.
+
+The instinct is to let them through. That instinct is what contaminates test sets. The cost is asymmetric: a dropped record costs a little training signal; a leaked one invalidates every number you will report.
+
+```python
+verifier = Verifier(contract=HoldoutContract(20),
+                    known_holdout_ids=manifest_ids,
+                    known_holdout_hashes=manifest_hashes)
+
+report = verifier.verify(records)
+report.summary()      # '1 train / 1 holdout / 1 dropped — clean'
+require_clean(report, what="model-v3")    # raises if anything unverifiable got in
+```
+
+Signals are checked most-reliable-first — content hash, then manifest ID, then entity key — and *any* positive match routes to holdout. The content hash is the one that matters most in practice: it catches a holdout record copied out, renamed, and fed back as "new" data.
+
+The escape hatch is loud. `Policy.USE_AND_TAINT` admits unverifiable records and permanently sets `clean=False`, so contamination propagates with the artifact instead of evaporating at the end of the session.
+
+---
+
+## Install
+
+```bash
+pip install holdout-contract        # Python
+npm install holdout-contract        # JavaScript
+```
+
+```python
+from holdout_contract import HoldoutContract
+
+contract = HoldoutContract(pct=20)
+contract.is_holdout("patient-0417")        # False
+train, holdout = contract.split(entity_ids)
+contract.realised_pct(entity_ids)          # report this, not pct
+```
+
+```javascript
+const { isHoldout } = require('holdout-contract');
+isHoldout('patient-0417', 20);             // false — same answer, same bytes
+```
+
+Core is stdlib-only; `numpy` for `evaluate`, `scikit-learn` for the demos.
+
+```bash
+pip install -e ".[dev]" && pytest -v
+```
+
+---
+
+## When not to use this
+
+- **Time-series.** If your test set must be *later* than training, hashing IDs is wrong — split on time.
+- **Tiny datasets.** Below ~50 entities the realised percentage drifts badly from the target. `realised_pct` will tell you; `group_split` refuses an empty side outright.
+- **Deliberately rotating test sets.** The contract is built so membership never changes. That's the point, and it's the wrong tool if you want otherwise.
+- **Non-ASCII entity IDs.** Python's `casefold()` and JavaScript's `toLowerCase()` differ on a few exotic characters (German ß, Cherokee). The fuzz test covers the ASCII alphanumeric-plus-separators alphabet that real IDs use. Outside that, test before trusting.
+
+A note on `sha1`: it's a portable fixed hash here, not a security primitive. Python's built-in `hash()` is salted per process and would give a different split every run; language-native hashes differ across runtimes. Portability is the whole requirement.
+
+## License
+
+MIT.

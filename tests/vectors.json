@@ -1,0 +1,36 @@
+{
+  "_comment": "The contract, as data. Both the Python and the JavaScript test suites assert against this exact file. Changing a value here is a breaking change to the split: every model previously evaluated under the old vectors becomes incomparable, so a change must be deliberate and versioned, never incidental.",
+  "version": 1,
+  "normalize": [
+    ["patient-0001", "patient-0001"],
+    ["  AB-1201  ", "ab-1201"],
+    ["AB   1201", "ab 1201"],
+    ["ab 1201", "ab 1201"],
+    ["\tsite/42\n", "site/42"],
+    ["", ""],
+    ["MiXeD CaSe Key", "mixed case key"]
+  ],
+  "bucket": [
+    ["patient-0001", 38],
+    ["patient-0002", 57],
+    ["patient-0003", 4],
+    ["patient-0417", 88],
+    ["  AB-1201  ", 86],
+    ["ab 1201", 15],
+    ["site/42", 7],
+    ["", 6],
+    ["0", 82]
+  ],
+  "is_holdout": [
+    ["patient-0001", 20, false],
+    ["patient-0002", 20, false],
+    ["patient-0003", 20, true],
+    ["patient-0417", 20, false],
+    ["patient-0417", 50, false],
+    ["ab 1201", 20, true],
+    ["ab 1201", 5, false],
+    ["site/42", 20, true],
+    ["site/42", 5, false],
+    ["0", 50, false]
+  ]
+}

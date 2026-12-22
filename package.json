@@ -1,0 +1,10 @@
+{
+  "name": "holdout-contract",
+  "version": "0.1.0",
+  "description": "A test set you can prove: deterministic, grouped, cross-language holdout splits",
+  "main": "js/holdout.js",
+  "files": ["js/"],
+  "scripts": { "test": "node --test tests/" },
+  "license": "MIT",
+  "engines": { "node": ">=18" }
+}
