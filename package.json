@@ -9,7 +9,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test \"tests/js/**/*.test.js\""
+    "test": "node --test"
   },
   "license": "MIT",
   "engines": {

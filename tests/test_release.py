@@ -114,15 +114,21 @@ def test_npm_test_script_points_at_real_tests() -> None:
     An `npm test` that runs zero tests and exits 0 is indistinguishable from a
     passing suite in CI.
     """
-    script = _package_json()["scripts"]["test"]
-    pattern = script.split()[-1].strip("\"'")
-    matches = list(REPO.glob(pattern))
-    assert matches, f"npm test pattern {pattern!r} matches no files"
-    assert all(m.name.endswith(".test.js") for m in matches), matches
+    js_tests = list((REPO / "tests").rglob("*.test.js"))
+    assert js_tests, "no JavaScript test files exist"
 
 
 def test_npm_test_actually_runs_and_passes() -> None:
-    """Run it for real. A declared test script nobody executes is decoration."""
+    """Run it for real, and check it ran *everything*.
+
+    Two things can go wrong independently. The script can fail, which is loud.
+    Or it can pass having discovered nothing, which is silent and looks exactly
+    like a green suite — the same false-green shape the CI skip-guard exists to
+    prevent. So assert the count, not just the exit code.
+
+    (This caught a real bug: the script used to pass a glob, which the local
+    Node expanded and CI's older Node did not, so CI ran zero JS tests.)
+    """
     shutil = pytest.importorskip("shutil")
     if shutil.which("npm") is None:
         pytest.skip("npm not installed")
@@ -131,7 +137,13 @@ def test_npm_test_actually_runs_and_passes() -> None:
         ["npm", "test"], cwd=REPO, capture_output=True, text=True, timeout=300
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    # Guard against a pattern that matches nothing and exits 0 anyway.
-    assert re.search(r"^# pass (\d+)$", completed.stdout, re.M), completed.stdout
-    passed = int(re.search(r"^# pass (\d+)$", completed.stdout, re.M).group(1))
-    assert passed > 0, f"npm test reported {passed} passing tests"
+
+    match = re.search(r"^# pass (\d+)$", completed.stdout, re.M)
+    assert match, f"could not parse a pass count from:\n{completed.stdout}"
+    passed = int(match.group(1))
+
+    n_files = len(list((REPO / "tests").rglob("*.test.js")))
+    assert passed >= n_files, (
+        f"npm test reported {passed} passing tests across {n_files} test "
+        "file(s) — discovery is probably missing files"
+    )
