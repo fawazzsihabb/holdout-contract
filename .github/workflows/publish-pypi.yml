@@ -1,0 +1,103 @@
+name: Publish to PyPI
+
+# Trusted Publishing (OIDC). There is no PyPI API token anywhere in this repo
+# and no secret to rotate: GitHub mints a short-lived OIDC token, PyPI matches
+# it against the publisher configured for this exact repo + workflow filename,
+# and hands back a project-scoped token valid for 15 minutes.
+#
+# The filename of THIS FILE is load-bearing. It must match the "Workflow name"
+# field registered on PyPI character for character. Renaming it breaks releases.
+# See RELEASING.md for the one-time setup.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+# Deny everything by default; each job opts in to exactly what it needs.
+permissions: {}
+
+jobs:
+  build:
+    name: Build sdist + wheel
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m pip install -e ".[dev]"
+
+      - name: Test before publishing
+        # Publishing an untested artifact is worse than not publishing. The
+        # tag being pushed is not a promise that CI was green on that commit.
+        run: |
+          pytest -q
+          npm test
+
+      - name: Check the tag matches the declared version
+        # tests/test_release.py already pins pyproject == package.json ==
+        # __version__ to each other. This pins all three to the git tag, which
+        # is the one thing a test inside the repo cannot see.
+        run: |
+          declared="$(python -c 'import holdout_contract; print(holdout_contract.__version__)')"
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$declared" != "$tag" ]; then
+            echo "::error::tag v$tag does not match declared version $declared"
+            exit 1
+          fi
+          echo "releasing $declared"
+
+      - name: Build
+        run: python -m build
+
+      - name: Check distribution metadata
+        run: python -m twine check --strict dist/*
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest  # the action is Linux-only and hard-fails elsewhere
+    environment:
+      name: pypi
+      url: https://pypi.org/p/holdout-contract
+    permissions:
+      # The only permission Trusted Publishing needs. Deliberately NOT granted
+      # to the build job: that is where third-party code runs (dependencies,
+      # test suites), and it must not be able to reach the OIDC token.
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - name: Publish
+        # Pinned to an immutable release tag. Note there is NO moving `v1` tag
+        # on this action — the `release/v1` that most docs show is a mutable
+        # BRANCH. For stricter supply-chain hygiene, replace this with the full
+        # 40-character commit SHA and let Dependabot bump it.
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        # No `with:` block. No username, no password, no token.
+        # PEP 740 attestations are produced automatically (default since v1.11.0)
+        # and are signed with the same OIDC identity, so they need no extra
+        # permission beyond `id-token: write` above.

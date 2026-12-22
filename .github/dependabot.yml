@@ -1,0 +1,13 @@
+# Action pins go stale silently: a workflow referencing a yanked or vulnerable
+# action keeps working until the day it doesn't. Dependabot keeps the pins
+# current so they can stay immutable rather than drifting onto mutable branch
+# refs like `@main` or `@release/v1`.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

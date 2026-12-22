@@ -144,8 +144,10 @@ Core is stdlib-only; `numpy` for `evaluate`, `scikit-learn` for the demos.
 
 ```bash
 pip install -e ".[dev]" && pytest -v     # 88 Python tests
-npm test                                 # 14 JavaScript tests
+npm ci && npm test                       # 14 JavaScript tests
 ```
+
+Releases publish to both registries from a pushed `v*` tag via Trusted Publishing (OIDC) — no API tokens stored anywhere. See [RELEASING.md](RELEASING.md).
 
 ---
 
