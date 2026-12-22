@@ -54,17 +54,19 @@ Two implementations of one predicate will drift. The only question is whether yo
 
 `tests/vectors.json` is the contract written as data; both language suites assert against it. On top of that, `tests/test_parity.py` fuzzes 2,000 generated keys × 4 percentages through Python *and* through a `node` subprocess, comparing every answer.
 
-Both layers earn their place. Mutating the JS implementation three ways:
+Both layers earn their place, and I know because I mutated the JS implementation and recorded what caught what:
 
-| Mutation | Fixed vectors | Fuzzing |
-|---|---|---|
-| drop whitespace collapse in `normalizeKey` | caught | caught |
-| `<` → `<=` in `isHoldout` | **missed** | caught |
-| 8 → 7 hex chars in `bucketOf` | caught | caught |
+| Mutation | Fixed vectors (first pass) | Fuzzing | Fixed vectors (now) |
+|---|---|---|---|
+| drop whitespace collapse in `normalizeKey` | caught | caught | caught |
+| `<` → `<=` in `isHoldout` | **missed** | caught | caught |
+| 8 → 7 hex chars in `bucketOf` | caught | caught | caught |
 
-The off-by-one survives every hand-written vector and is caught only by fuzzing. That's the one that would have shipped.
+The off-by-one initially survived every hand-written vector, because none of them had `bucket == pct` — the only input where `<` and `<=` differ. Fuzzing caught it; the fix was to add four boundary vectors that pin the comparison exactly, so now both suites catch it independently.
 
-CI runs both runtimes **in the same job** and fails if any parity test *skips* — a parity suite that silently skips is a false green, which is worse than not having one.
+That is the useful half of mutation testing: not the mutants it kills, but the one it doesn't.
+
+Both languages have their own suite — **88 Python tests, 14 JavaScript tests** — and both assert against the same `vectors.json`. CI runs both runtimes **in the same job** and fails if any parity test *skips*; a parity suite that silently skips is a false green, which is worse than not having one.
 
 ---
 
@@ -141,7 +143,8 @@ isHoldout('patient-0417', 20);             // false — same answer, same bytes
 Core is stdlib-only; `numpy` for `evaluate`, `scikit-learn` for the demos.
 
 ```bash
-pip install -e ".[dev]" && pytest -v
+pip install -e ".[dev]" && pytest -v     # 88 Python tests
+npm test                                 # 14 JavaScript tests
 ```
 
 ---

@@ -31,6 +31,12 @@
     ["ab 1201", 5, false],
     ["site/42", 20, true],
     ["site/42", 5, false],
-    ["0", 50, false]
-  ]
+    ["0", 50, false],
+
+    ["ab 1201", 15, false],
+    ["ab 1201", 16, true],
+    ["site/42", 7, false],
+    ["site/42", 8, true]
+  ],
+  "_boundary_note": "The last four vectors pin bucket == pct exactly, fixing the comparison as strict '<' rather than '<='. Added after a mutation test showed that '<' -> '<=' passed every other vector in this file and was caught only by the cross-language fuzzing. Defence in depth: both suites should catch it alone."
 }
