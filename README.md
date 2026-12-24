@@ -69,12 +69,22 @@ HoldoutContract(30).widened_to(20)   # ValueError: refusing to shrink the holdou
 Synthetic patients prove the mechanism. `demo/03_scaffold_leakage.py` runs it on medicinal chemistry, where group structure is the normal state of the data: compounds are made in *series* around a shared core, so dozens of analogues differ only in a substituent. Split those rows at random and the model predicts molecules whose near-twins it trained on.
 
 ```
-  split by molecule (LEAKY)   R² 0.731 ± 0.033
-  split by scaffold (honest)  R² 0.624 ± 0.061
+  split by molecule (LEAKY)   R² 0.73 ± 0.03
+  split by scaffold (honest)  R² 0.62 ± 0.06
 
-  Optimism from ignoring the series: +0.107 R²
+  Optimism from ignoring the series: +0.11 R²
   Contract held out 274 compounds / 57 scaffolds (20.5% of scaffolds, target 20%)
 ```
+
+Two decimals, deliberately. The scaffold *keys* are byte-identical across RDKit versions — a test pins their SHA-256 — but the forest's R² is not identical across scikit-learn versions:
+
+| | sklearn 1.7.2 | sklearn 1.10.0 |
+|---|---|---|
+| split by molecule | 0.732 ± 0.032 | 0.731 ± 0.033 |
+| split by scaffold | 0.624 ± 0.063 | 0.624 ± 0.061 |
+| scaffold-key digest | `574e8aa6310144c7` | `574e8aa6310144c7` |
+
+Quoting three decimals would claim a precision these numbers don't have — and CI caught the README doing exactly that, on the one matrix cell that resolves the older scikit-learn. **The split is reproducible; the score is an estimate.**
 
 1017 ChEMBL compounds with measured activities, 278 Bemis-Murcko scaffolds, 83.7% of them in a multi-member series. The data arrives with `pip install rdkit` and is read from site-packages — nothing is downloaded at runtime and not one byte of molecular data is committed here.
 

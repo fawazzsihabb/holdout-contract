@@ -122,10 +122,16 @@ def main() -> None:
     leaky = cross_validate(X, y, by_molecule)
     honest = cross_validate(X, y, by_scaffold)
 
-    print(f"  split by molecule (LEAKY)   R² {np.mean(leaky):.3f} ± {np.std(leaky):.3f}")
-    print(f"  split by scaffold (honest)  R² {np.mean(honest):.3f} ± {np.std(honest):.3f}")
+    # Two decimals, deliberately. The scaffold KEYS are byte-identical across
+    # RDKit versions -- a test pins their digest -- but the forest's R² is not
+    # identical across scikit-learn versions: 0.731/0.624 under 1.10.0 against
+    # 0.732/0.624 under 1.7.2. Printing three decimals would state a precision
+    # these numbers do not have, and CI would catch the README quoting it.
+    # Report to the precision that reproduces.
+    print(f"  split by molecule (LEAKY)   R² {np.mean(leaky):.2f} ± {np.std(leaky):.2f}")
+    print(f"  split by scaffold (honest)  R² {np.mean(honest):.2f} ± {np.std(honest):.2f}")
     print()
-    print(f"  Optimism from ignoring the series: +{np.mean(leaky) - np.mean(honest):.3f} R²")
+    print(f"  Optimism from ignoring the series: +{np.mean(leaky) - np.mean(honest):.2f} R²")
 
     contract = HoldoutContract(pct=20)
     held = np.array(contract.mask(keys))
@@ -140,6 +146,13 @@ def main() -> None:
     print("  share of SCAFFOLDS, and scaffold series are very unevenly sized, so")
     print("  the share of COMPOUNDS held out is a different number. Report both,")
     print("  or report the one your metric is averaged over.")
+    print()
+    print("  Those R² values are printed to two decimals on purpose. The scaffold")
+    print("  keys are byte-identical across RDKit versions and a test pins their")
+    print("  digest, but the forest's R² moves in the third decimal between")
+    print("  scikit-learn versions. Quoting three would claim a precision these")
+    print("  numbers do not have. The split is reproducible; the score is an")
+    print("  estimate, and saying so costs nothing.")
     print()
     print("  The key is hex, not SMILES, and that is not cosmetic. normalize_key()")
     print("  casefolds, and SMILES encodes aromaticity in case, so a bare scaffold")
