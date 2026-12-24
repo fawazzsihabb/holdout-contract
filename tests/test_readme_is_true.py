@@ -88,3 +88,63 @@ def test_readme_output_matches_the_demo(demo: str, block: str) -> None:
         + "\n\nEither the demo changed and the README is now wrong, or the quote "
         "was never accurate. Re-run the demo and paste its real output."
     )
+
+
+def test_readme_test_counts_are_accurate() -> None:
+    """The README states how many tests exist. That number drifts.
+
+    It drifted once already: a scripted edit wrote an empty count into the
+    sentence and the claim shipped reading "** Python tests**". Counting is
+    cheap and the claim is load-bearing -- it is the evidence a reader has
+    that the suite is substantial -- so pin it.
+    """
+    text = README.read_text(encoding="utf-8")
+
+    claimed = re.findall(r"(\d+) Python tests", text)
+    assert claimed, "README no longer states a Python test count"
+    assert len(set(claimed)) == 1, f"README states conflicting counts: {sorted(set(claimed))}"
+
+    collected = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "--no-header"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert collected.returncode == 0, collected.stdout + collected.stderr
+
+    # `--collect-only -q` prints one "path/to/file.py: N" line per module. Sum
+    # them rather than matching a summary sentence, whose wording is pytest's
+    # to change. If the format shifts, per_file comes back empty and the
+    # assertion below says so -- it does not quietly compare against zero.
+    per_file = re.findall(r"^(\S+\.py): (\d+)$", collected.stdout, re.M)
+    assert per_file, f"could not parse collection counts from:\n{collected.stdout[-2000:]}"
+    total = sum(int(n) for _, n in per_file)
+
+    assert int(claimed[0]) == total, (
+        f"README claims {claimed[0]} Python tests; pytest collects {total} "
+        f"across {len(per_file)} files"
+    )
+
+
+def test_readme_js_test_count_is_accurate() -> None:
+    """Same for the JavaScript side, which `npm test` reports directly."""
+    shutil = pytest.importorskip("shutil")
+    if shutil.which("npm") is None:
+        pytest.skip("npm not installed")
+
+    text = README.read_text(encoding="utf-8")
+    claimed = re.findall(r"(\d+) JavaScript tests", text)
+    assert claimed, "README no longer states a JavaScript test count"
+    assert len(set(claimed)) == 1, f"README states conflicting counts: {sorted(set(claimed))}"
+
+    completed = subprocess.run(
+        ["npm", "test"], cwd=REPO, capture_output=True, text=True, timeout=600
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    match = re.search(r"^# tests (\d+)$", completed.stdout, re.M)
+    assert match, f"could not parse a test count from:\n{completed.stdout}"
+
+    assert int(claimed[0]) == int(match.group(1)), (
+        f"README claims {claimed[0]} JavaScript tests; node --test ran {match.group(1)}"
+    )
