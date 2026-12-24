@@ -82,7 +82,7 @@ The off-by-one initially survived every hand-written vector, because none of the
 
 That is the useful half of mutation testing: not the mutants it kills, but the one it doesn't.
 
-Both languages have their own suite — **111 Python tests, 14 JavaScript tests** — and both assert against the same `vectors.json`. CI runs both runtimes **in the same job** and fails if any parity test *skips*; a parity suite that silently skips is a false green, which is worse than not having one.
+Both languages have their own suite — **117 Python tests, 14 JavaScript tests** — and both assert against the same `vectors.json`. CI runs both runtimes **in the same job** and fails if any parity test *skips*; a parity suite that silently skips is a false green, which is worse than not having one.
 
 ---
 
@@ -159,7 +159,7 @@ isHoldout('patient-0417', 20);             // false — same answer, same bytes
 Core is stdlib-only; `numpy` for `evaluate`, `scikit-learn` for the demos.
 
 ```bash
-pip install -e ".[dev]" && pytest -v     # 111 Python tests
+pip install -e ".[dev]" && pytest -v     # 117 Python tests
 npm ci && npm test                       # 14 JavaScript tests
 ```
 
