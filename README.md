@@ -20,16 +20,32 @@ Run `python demo/01_group_leakage.py` — 800 synthetic patients, 6 measurements
 
 ```
   random k-fold    (LEAKY)   AUC 0.988 ± 0.001
-  grouped k-fold   (honest)  AUC 0.817 ± 0.021  (5 folds)
+  grouped by hash  (honest)  AUC 0.821 ± 0.037  (5 folds, version-independent)
   holdout contract (honest)  AUC 0.775         (1 split)
 
-  Illusion from row-level splitting: +0.172 AUC
+  Illusion from row-level splitting: +0.168 AUC
   Contract held out 990 rows / 165 patients (20.6% of patients, target 20%)
 ```
 
 **0.988 is a mirage.** The model memorised patients it had already seen from a different angle. Nothing in the pipeline could have told you — the only symptom is a number that looks great.
 
-That third line is a *single* draw, so it carries grouped CV's fold-to-fold spread (±0.021) and here it landed low. It is not a more precise estimate than k-fold, and the demo says so rather than quietly banking the flattering reading. **Use CV to estimate; use the contract to quarantine.** Different questions.
+That last line is a *single* draw, so it carries grouped CV's fold-to-fold spread (±0.037) and here it landed low. It is not a more precise estimate than k-fold, and the demo says so rather than quietly banking the flattering reading. **Use CV to estimate; use the contract to quarantine.** Different questions.
+
+### A number that moved
+
+The demo prints one more row than is quoted above — scikit-learn's own `GroupKFold` — and that row is left out of the quote on purpose, because it is not stable:
+
+| | scikit-learn 1.7.2 | scikit-learn 1.10.0 |
+|---|---|---|
+| `GroupKFold` | AUC 0.811 ± 0.025 | **AUC 0.817 ± 0.021** |
+| folds from the key hash | AUC 0.821 ± 0.037 | AUC 0.821 ± 0.037 |
+| holdout contract | AUC 0.775 | AUC 0.775 |
+
+This was not a planned demonstration. CI runs the demos on Python 3.10–3.13, pip resolves a different scikit-learn for 3.10, and the test that pins the README's numbers to the demos' real output went red on exactly one matrix cell.
+
+`GroupKFold` guarantees that no entity straddles a fold — the part that matters for leakage — but it never promised *which* fold an entity lands in, and that assignment changed between releases. The shift is well inside the measurement's own spread and is not a bug. It does mean that a cross-validated figure quoted in a README or a paper can move when a dependency updates, with nothing in the pipeline to tell you.
+
+Folds derived from the key hash can't move, so `group_folds` is in the library: same grouping guarantee, assignment pinned to the key. Every other line of that demo is byte-identical across both versions.
 
 ### Four properties that a shuffled split doesn't have
 
@@ -66,7 +82,7 @@ The off-by-one initially survived every hand-written vector, because none of the
 
 That is the useful half of mutation testing: not the mutants it kills, but the one it doesn't.
 
-Both languages have their own suite — **93 Python tests, 14 JavaScript tests** — and both assert against the same `vectors.json`. CI runs both runtimes **in the same job** and fails if any parity test *skips*; a parity suite that silently skips is a false green, which is worse than not having one.
+Both languages have their own suite — **111 Python tests, 14 JavaScript tests** — and both assert against the same `vectors.json`. CI runs both runtimes **in the same job** and fails if any parity test *skips*; a parity suite that silently skips is a false green, which is worse than not having one.
 
 ---
 
@@ -143,7 +159,7 @@ isHoldout('patient-0417', 20);             // false — same answer, same bytes
 Core is stdlib-only; `numpy` for `evaluate`, `scikit-learn` for the demos.
 
 ```bash
-pip install -e ".[dev]" && pytest -v     # 93 Python tests
+pip install -e ".[dev]" && pytest -v     # 111 Python tests
 npm ci && npm test                       # 14 JavaScript tests
 ```
 

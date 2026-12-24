@@ -22,7 +22,7 @@ from .contract import (
     normalize_key,
 )
 from .evaluate import PairedResult, SelectionResult, paired_bootstrap, select_on_train
-from .split import group_split, validation_mask
+from .split import group_folds, group_split, validation_mask
 from .verify import Decision, Policy, Status, Verifier, VerificationReport, require_clean
 
 __version__ = "0.1.0"
@@ -36,6 +36,7 @@ __all__ = [
     "PCT_MAX",
     "validation_mask",
     "group_split",
+    "group_folds",
     "Verifier",
     "VerificationReport",
     "Decision",

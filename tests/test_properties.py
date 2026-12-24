@@ -7,11 +7,14 @@ something that looks equivalent but is not.
 
 from __future__ import annotations
 
+from collections import Counter
+
 import pytest
 
 from holdout_contract import (
     HoldoutContract,
     assert_disjoint,
+    group_folds,
     group_split,
     normalize_key,
     validation_mask,
@@ -193,3 +196,122 @@ def test_validation_and_holdout_together_are_disjoint() -> None:
     assert_disjoint(train, holdout, label="train/holdout")
     assert_disjoint(val, holdout, label="val/holdout")
     assert len(train) + len(val) + len(holdout) == len(KEYS)
+
+
+# ---------------------------------------------------------------------------
+# Normalisation must be consistent across every layer that groups.
+#
+# Regression test. validation_mask used to hash the raw key while the holdout
+# contract hashed the normalised one, so "patient-0417" and "  PATIENT-0417  "
+# were one entity to the holdout and two to the validation split. One spelling
+# could be trained on while the other was validated on -- exactly the
+# near-duplicate leakage this library exists to prevent, reintroduced one layer
+# down and invisible, because nothing throws.
+# ---------------------------------------------------------------------------
+
+EQUIVALENT_SPELLINGS = [
+    ("patient-0417", "  PATIENT-0417  "),
+    ("site 42", "Site  42"),
+    ("ab 1201", "AB\t1201"),
+    ("Entity\nOne", "entity one"),
+]
+
+
+@pytest.mark.parametrize("a,b", EQUIVALENT_SPELLINGS)
+def test_equivalent_spellings_group_together_everywhere(a: str, b: str) -> None:
+    """One entity, one answer -- from the holdout, the validation split and the folds."""
+    assert normalize_key(a) == normalize_key(b), "precondition: these must normalise alike"
+
+    contract = HoldoutContract(pct=20)
+    assert contract.is_holdout(a) == contract.is_holdout(b), "holdout disagrees"
+    assert validation_mask([a])[0] == validation_mask([b])[0], "validation split disagrees"
+    assert group_folds([a])[0] == group_folds([b])[0], "fold assignment disagrees"
+
+
+def test_normalisation_disagreement_would_be_caught_at_scale() -> None:
+    """The single-pair tests above can pass by luck; this one cannot.
+
+    Two layers that disagree on normalisation still agree on most keys by
+    chance -- at frac=0.2 a mismatched pair agrees 68% of the time. Over many
+    keys the disagreement becomes certain, so assert the aggregate.
+    """
+    raw = [f"  PATIENT-{i:05d}  " for i in range(2000)]
+    tidy = [normalize_key(k) for k in raw]
+
+    assert validation_mask(raw) == validation_mask(tidy)
+    assert group_folds(raw) == group_folds(tidy)
+    assert HoldoutContract(pct=20).mask(raw) == HoldoutContract(pct=20).mask(tidy)
+
+
+# ---------------------------------------------------------------------------
+# group_folds
+# ---------------------------------------------------------------------------
+
+
+def test_group_folds_is_deterministic() -> None:
+    keys = [f"patient-{i:04d}" for i in range(500)]
+    assert group_folds(keys) == group_folds(keys)
+
+
+def test_group_folds_keeps_every_row_of_an_entity_together() -> None:
+    """The actual leakage defence: one entity cannot straddle two folds."""
+    rows = [f"patient-{i:04d}" for i in range(300) for _ in range(6)]
+    assignment: dict[str, set[int]] = {}
+    for key, fold in zip(rows, group_folds(rows)):
+        assignment.setdefault(key, set()).add(fold)
+    straddling = {k: v for k, v in assignment.items() if len(v) > 1}
+    assert not straddling, f"{len(straddling)} entities straddle folds"
+
+
+def test_group_folds_is_order_independent() -> None:
+    keys = [f"patient-{i:04d}" for i in range(400)]
+    forward = dict(zip(keys, group_folds(keys)))
+    backward = dict(zip(reversed(keys), group_folds(list(reversed(keys)))))
+    assert forward == backward
+
+
+def test_group_folds_are_roughly_balanced() -> None:
+    folds = group_folds([f"patient-{i:05d}" for i in range(20_000)], n_folds=5)
+    counts = Counter(folds)
+    assert set(counts) == set(range(5))
+    # 4000 expected per fold; allow generous slack -- this asserts the hash is
+    # not degenerate, not that it is a perfect uniform generator.
+    assert all(3_500 < n < 4_500 for n in counts.values()), dict(counts)
+
+
+@pytest.mark.parametrize("n_folds", [2, 3, 5, 10])
+def test_group_folds_respects_n_folds(n_folds: int) -> None:
+    folds = group_folds([f"patient-{i:04d}" for i in range(1000)], n_folds=n_folds)
+    assert set(folds) == set(range(n_folds))
+
+
+@pytest.mark.parametrize("bad", [1, 0, -1])
+def test_group_folds_refuses_degenerate_fold_counts(bad: int) -> None:
+    with pytest.raises(ValueError, match="at least 2"):
+        group_folds(["a", "b"], n_folds=bad)
+
+
+def test_group_folds_is_independent_of_the_holdout() -> None:
+    """Fold assignment must not correlate with holdout membership.
+
+    If it did, each fold would cover a biased slice of the data and the
+    cross-validated estimate would be measuring something other than what it
+    claims to.
+    """
+    keys = [f"patient-{i:05d}" for i in range(20_000)]
+    folds = group_folds(keys)
+    held = HoldoutContract(pct=20).mask(keys)
+
+    for fold in range(5):
+        subset = [h for h, f in zip(held, folds) if f == fold]
+        rate = sum(subset) / len(subset)
+        assert 0.17 < rate < 0.23, f"fold {fold} holdout rate {rate:.3f} is not ~0.20"
+
+
+def test_group_folds_seed_changes_the_assignment() -> None:
+    keys = [f"patient-{i:04d}" for i in range(1000)]
+    a, b = group_folds(keys, seed=0), group_folds(keys, seed=1)
+    assert a != b
+    differing = sum(x != y for x, y in zip(a, b))
+    # Two independent assignments over 5 folds agree about 20% of the time.
+    assert 700 < differing < 900, differing
