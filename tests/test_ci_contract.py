@@ -146,3 +146,30 @@ def test_ci_tests_the_declared_node_floor() -> None:
         f"package.json claims node >={floor.group(1)} but CI tests {sorted(versions)}. "
         "An untested floor is a guess."
     )
+
+
+def test_ci_requires_the_extras_its_demos_need() -> None:
+    """A demo CI cannot run is a demo nobody runs.
+
+    demo/03 needs RDKit and exits 77 without it, which the README test treats
+    as a skip. That is only acceptable because CI genuinely installs RDKit --
+    so assert the dev extra carries it, or the README would be quoting output
+    that nothing ever reproduces.
+    """
+    import sys as _sys
+
+    tomllib = pytest.importorskip("tomllib" if _sys.version_info >= (3, 11) else "tomli")
+    config = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    dev = config["project"]["optional-dependencies"]["dev"]
+
+    install_steps = "\n".join(
+        str(step.get("run", ""))
+        for job in _workflow()["jobs"].values()
+        for step in _steps(job)
+    )
+    assert "[dev]" in install_steps, "CI does not install the dev extra"
+
+    assert any("rdkit" in d for d in dev), (
+        "the dev extra has no rdkit, so CI skips demo/03 while the README "
+        f"quotes its output. dev = {dev}"
+    )

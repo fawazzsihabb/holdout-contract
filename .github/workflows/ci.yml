@@ -76,3 +76,4 @@ jobs:
         run: |
           python demo/01_group_leakage.py
           python demo/02_honest_tuning.py
+          python demo/03_scaffold_leakage.py

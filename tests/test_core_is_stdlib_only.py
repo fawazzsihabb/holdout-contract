@@ -114,6 +114,57 @@ def test_evaluate_raises_a_useful_error_without_numpy() -> None:
     )
 
 
+def test_chem_raises_a_useful_error_without_rdkit() -> None:
+    """Same contract as evaluate/numpy, for chem/RDKit."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            textwrap.dedent(
+                """
+                import sys
+
+                class _BlockRDKit:
+                    def find_spec(self, name, path=None, target=None):
+                        if name == "rdkit" or name.startswith("rdkit."):
+                            raise ImportError("rdkit is blocked by this test")
+                        return None
+
+                sys.meta_path.insert(0, _BlockRDKit())
+
+                import holdout_contract
+                print("core imported ok")
+
+                # Unlike evaluate/numpy, chem imports RDKit inside the call
+                # rather than at module scope, so referencing the name is fine
+                # and DERIVING a key is what fails. Assert the call.
+                fn = holdout_contract.scaffold_key
+                print("attribute access ok")
+                try:
+                    fn("c1ccccc1")
+                except ImportError as exc:
+                    print(exc)
+                else:
+                    print("NO ERROR RAISED")
+                """
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=REPO,
+        env={"PYTHONPATH": str(SRC), "PATH": "/usr/bin:/bin"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "core imported ok" in result.stdout
+    assert "attribute access ok" in result.stdout
+    assert "NO ERROR RAISED" not in result.stdout
+    assert "requires RDKit" in result.stdout, result.stdout
+    assert "holdout-contract[chem]" in result.stdout, (
+        f"the error should name the extra to install; got:\n{result.stdout}"
+    )
+
+
 def test_unknown_attributes_still_raise_attribute_error() -> None:
     """A module __getattr__ must not turn typos into ImportErrors."""
     import holdout_contract

@@ -75,6 +75,11 @@ def test_readme_output_matches_the_demo(demo: str, block: str) -> None:
         text=True,
         timeout=600,
     )
+    if completed.returncode == 77:
+        # The demo declined for want of an optional dependency. CI installs
+        # every extra, and test_ci_requires_the_extras_its_demos_need asserts
+        # that, so this path is for local runs only.
+        pytest.skip(f"{demo} needs an optional dependency: {completed.stdout.strip()}")
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
     produced = {line.strip() for line in completed.stdout.splitlines() if line.strip()}

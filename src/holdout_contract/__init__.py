@@ -56,9 +56,14 @@ _LAZY = {
     "PairedResult": "evaluate",
     "select_on_train": "evaluate",
     "SelectionResult": "evaluate",
+    "scaffold_key": "chem",
+    "scaffold_keys": "chem",
+    "KEY_VERSION": "chem",
+    "ACYCLIC_KEY": "chem",
 }
 
-_EXTRAS = {"evaluate": "evaluate"}
+# module -> the extra that installs what it needs
+_EXTRAS = {"evaluate": "evaluate", "chem": "chem"}
 
 
 def __getattr__(name: str) -> object:
@@ -71,8 +76,9 @@ def __getattr__(name: str) -> object:
         module = importlib.import_module(f".{module_name}", __name__)
     except ImportError as exc:
         extra = _EXTRAS[module_name]
+        needs = "numpy" if module_name == "evaluate" else "RDKit"
         raise ImportError(
-            f"holdout_contract.{name} requires numpy, which is not installed. "
+            f"holdout_contract.{name} requires {needs}, which is not installed. "
             f"Install it with:  pip install 'holdout-contract[{extra}]'\n"
             "The rest of the library -- the contract, the splits and the "
             "verifier -- is stdlib-only and works without it."
@@ -107,4 +113,8 @@ __all__ = [
     "PairedResult",
     "select_on_train",
     "SelectionResult",
+    "scaffold_key",
+    "scaffold_keys",
+    "KEY_VERSION",
+    "ACYCLIC_KEY",
 ]

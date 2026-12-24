@@ -64,6 +64,55 @@ HoldoutContract(30).widened_to(20)   # ValueError: refusing to shrink the holdou
 
 ---
 
+## The same thing, on real molecules
+
+Synthetic patients prove the mechanism. `demo/03_scaffold_leakage.py` runs it on medicinal chemistry, where group structure is the normal state of the data: compounds are made in *series* around a shared core, so dozens of analogues differ only in a substituent. Split those rows at random and the model predicts molecules whose near-twins it trained on.
+
+```
+  split by molecule (LEAKY)   R² 0.731 ± 0.033
+  split by scaffold (honest)  R² 0.624 ± 0.061
+
+  Optimism from ignoring the series: +0.107 R²
+  Contract held out 274 compounds / 57 scaffolds (20.5% of scaffolds, target 20%)
+```
+
+1017 ChEMBL compounds with measured activities, 278 Bemis-Murcko scaffolds, 83.7% of them in a multi-member series. The data arrives with `pip install rdkit` and is read from site-packages — nothing is downloaded at runtime and not one byte of molecular data is committed here.
+
+### Why the key is hex and not a SMILES string
+
+The obvious implementation — `is_holdout(murcko_scaffold_smiles)` — is silently wrong, and this is the part worth copying if you build something similar.
+
+`normalize_key` **casefolds**. SMILES encodes aromaticity in letter case.
+
+```python
+normalize_key("c1ccccc1") == normalize_key("C1CCCCC1")   # True — benzene, cyclohexane
+```
+
+Benzene and cyclohexane are the same entity to this contract, in both languages. Across RDKit's bundled NCI 5K set that merges 1069 scaffolds into 1047 keys — 22 collisions, every one an aromatic/saturated pair: naphthalene with decalin, pyridine with piperidine, furan with tetrahydrofuran.
+
+The direction is conservative for leakage, because over-grouping can't make an entity straddle a split. That is exactly what makes it dangerous: nothing throws, and every group count and realised percentage is computed on a key the contract then quietly mangles.
+
+Casefolding is correct for the human-entered IDs the contract was built for, so `scaffold_key` fixes it on its own side — returning lowercase hex behind a `murcko-v1:` prefix, which survives `casefold` unchanged. The contract is untouched; it still just hashes a string.
+
+```python
+from holdout_contract import scaffold_key
+
+scaffold_key("CC(=O)Oc1ccccc1C(=O)O")   # 'murcko-v1:8448043181b9a6b0'  (aspirin)
+scaffold_key("Cc1ccccc1")               # 'murcko-v1:8448043181b9a6b0'  — same series
+scaffold_key("C1CCCCC1")                # 'murcko-v1:9970801bfb1ef5d1'  — not benzene
+```
+
+The prefix earns its place twice: it namespaces molecular keys against IDs from other sources, and it versions the derivation, so a future change to Murcko perception is a visible migration rather than a silent re-split of a test set you have already published numbers against. A test pins the SHA-256 of all 1017 keys for exactly that reason — measured identical under RDKit 2026.9.2 and 2026.9.3, which matters because RDKit ships no cp310 wheel for 2026.9.3, so CI's Python 3.10 job runs 2026.9.2.
+
+Two further traps, both handled explicitly rather than silently:
+
+- **Acyclic molecules have no Murcko scaffold.** RDKit returns `""`, and 23% of its own NCI set is acyclic — so a naive key puts a quarter of the corpus in one indivisible group that flips into holdout all at once as `pct` widens. `scaffold_key` **raises** by default; `acyclic="group"` or `acyclic="individual"` are explicit opt-ins.
+- **Unparsable SMILES returns `None`, it does not raise.** Unchecked, that surfaces as an opaque `AttributeError` inside RDKit. `strict=True` (the default) raises with the offending string.
+
+Enantiomers deliberately share a key: `includeChirality` stays at RDKit's default of `False`, because with it on, a stereocentre inside the scaffold is preserved and enantiomers can land on *opposite* sides of the split — leakage in the other direction.
+
+---
+
 ## The contract is enforced, not promised
 
 Two implementations of one predicate will drift. The only question is whether you learn it from a test or from a quietly poisoned model six months later.
@@ -82,7 +131,7 @@ The off-by-one initially survived every hand-written vector, because none of the
 
 That is the useful half of mutation testing: not the mutants it kills, but the one it doesn't.
 
-Both languages have their own suite — **127 Python tests, 14 JavaScript tests** — and both assert against the same `vectors.json`. CI runs both runtimes **in the same job** and fails if any parity test *skips*; a parity suite that silently skips is a false green, which is worse than not having one.
+Both languages have their own suite — **160 Python tests, 14 JavaScript tests** — and both assert against the same `vectors.json`. CI runs both runtimes **in the same job** and fails if any parity test *skips*; a parity suite that silently skips is a false green, which is worse than not having one.
 
 ---
 
@@ -170,7 +219,7 @@ pip install 'holdout-contract[demo]'       # + scikit-learn, to run demo/
 Reaching a numpy-backed name without it raises an `ImportError` naming the extra, rather than failing at the top of the file. `tests/test_core_is_stdlib_only.py` asserts all of this in a subprocess with numpy genuinely unimportable — the claim takes one eager import to break and produces no symptom in a dev environment where numpy is always present. It was false when first written, for exactly that reason.
 
 ```bash
-pip install -e ".[dev]" && pytest -v     # 127 Python tests
+pip install -e ".[dev]" && pytest -v     # 160 Python tests
 npm ci && npm test                       # 14 JavaScript tests
 ```
 
