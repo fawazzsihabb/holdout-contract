@@ -9,7 +9,7 @@ description = "A test set you can prove: deterministic, grouped, cross-language 
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24"]
+dependencies = []
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Science/Research",
@@ -19,8 +19,9 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-demo = ["scikit-learn>=1.3"]
-dev = ["pytest>=7", "scikit-learn>=1.3", "pyyaml>=6"]
+evaluate = ["numpy>=1.24"]
+demo = ["numpy>=1.24", "scikit-learn>=1.3"]
+dev = ["pytest>=7", "numpy>=1.24", "scikit-learn>=1.3", "pyyaml>=6"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/holdout_contract"]

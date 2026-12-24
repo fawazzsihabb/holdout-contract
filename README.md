@@ -82,7 +82,7 @@ The off-by-one initially survived every hand-written vector, because none of the
 
 That is the useful half of mutation testing: not the mutants it kills, but the one it doesn't.
 
-Both languages have their own suite — **117 Python tests, 14 JavaScript tests** — and both assert against the same `vectors.json`. CI runs both runtimes **in the same job** and fails if any parity test *skips*; a parity suite that silently skips is a false green, which is worse than not having one.
+Both languages have their own suite — **127 Python tests, 14 JavaScript tests** — and both assert against the same `vectors.json`. CI runs both runtimes **in the same job** and fails if any parity test *skips*; a parity suite that silently skips is a false green, which is worse than not having one.
 
 ---
 
@@ -137,6 +137,10 @@ The escape hatch is loud. `Policy.USE_AND_TAINT` admits unverifiable records and
 
 ## Install
 
+> **Not published yet.** Both names are free on PyPI and npm and the release
+> workflows are in place, but no `v*` tag has been pushed, so the two commands
+> below do not work today. Until then: `pip install git+https://github.com/fawazzsihabb/holdout-contract`.
+
 ```bash
 pip install holdout-contract        # Python
 npm install holdout-contract        # JavaScript
@@ -156,10 +160,17 @@ const { isHoldout } = require('holdout-contract');
 isHoldout('patient-0417', 20);             // false — same answer, same bytes
 ```
 
-Core is stdlib-only; `numpy` for `evaluate`, `scikit-learn` for the demos.
+`pip install holdout-contract` pulls in **nothing** — no numpy, no transitive anything. That is deliberate: the argument for hashing an ID is that any process anywhere can answer "is this in the test set?" from the ID alone, and a serving system should not need a numerics stack to find out. `numpy` is loaded lazily and only by `evaluate`:
 
 ```bash
-pip install -e ".[dev]" && pytest -v     # 117 Python tests
+pip install 'holdout-contract[evaluate]'   # + numpy, for paired_bootstrap / select_on_train
+pip install 'holdout-contract[demo]'       # + scikit-learn, to run demo/
+```
+
+Reaching a numpy-backed name without it raises an `ImportError` naming the extra, rather than failing at the top of the file. `tests/test_core_is_stdlib_only.py` asserts all of this in a subprocess with numpy genuinely unimportable — the claim takes one eager import to break and produces no symptom in a dev environment where numpy is always present. It was false when first written, for exactly that reason.
+
+```bash
+pip install -e ".[dev]" && pytest -v     # 127 Python tests
 npm ci && npm test                       # 14 JavaScript tests
 ```
 
