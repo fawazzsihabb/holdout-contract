@@ -19,7 +19,16 @@ from pathlib import Path
 
 import pytest
 
-yaml = pytest.importorskip("yaml")
+try:
+    import yaml
+except ImportError:  # pragma: no cover - exercised only without the dev extra
+    yaml = None
+
+# A module-level importorskip would stop these tests being COLLECTED, which
+# makes the repo's own test count depend on whether an optional dependency is
+# installed -- and the README states that count. Skip at the test level so the
+# collected total is the same everywhere.
+pytestmark = pytest.mark.skipif(yaml is None, reason="pyyaml not installed (pip install -e '.[dev]')")
 
 REPO = Path(__file__).resolve().parent.parent
 CI = REPO / ".github" / "workflows" / "ci.yml"
