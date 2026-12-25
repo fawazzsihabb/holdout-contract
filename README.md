@@ -141,7 +141,7 @@ The off-by-one initially survived every hand-written vector, because none of the
 
 That is the useful half of mutation testing: not the mutants it kills, but the one it doesn't.
 
-Both languages have their own suite — **160 Python tests, 14 JavaScript tests** — and both assert against the same `vectors.json`. CI runs both runtimes **in the same job** and fails if any parity test *skips*; a parity suite that silently skips is a false green, which is worse than not having one.
+Both languages have their own suite — **161 Python tests, 14 JavaScript tests** — and both assert against the same `vectors.json`. CI runs both runtimes **in the same job** and fails if any parity test *skips*; a parity suite that silently skips is a false green, which is worse than not having one.
 
 ---
 
@@ -229,7 +229,7 @@ pip install 'holdout-contract[demo]'       # + scikit-learn, to run demo/
 Reaching a numpy-backed name without it raises an `ImportError` naming the extra, rather than failing at the top of the file. `tests/test_core_is_stdlib_only.py` asserts all of this in a subprocess with numpy genuinely unimportable — the claim takes one eager import to break and produces no symptom in a dev environment where numpy is always present. It was false when first written, for exactly that reason.
 
 ```bash
-pip install -e ".[dev]" && pytest -v     # 160 Python tests
+pip install -e ".[dev]" && pytest -v     # 161 Python tests
 npm ci && npm test                       # 14 JavaScript tests
 ```
 

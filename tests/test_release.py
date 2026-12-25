@@ -147,3 +147,26 @@ def test_npm_test_actually_runs_and_passes() -> None:
         f"npm test reported {passed} passing tests across {n_files} test "
         "file(s) — discovery is probably missing files"
     )
+
+
+def test_pypi_metadata_links_back_to_the_repository() -> None:
+    """A package page with no link to its source is a dead end.
+
+    Pinned against package.json's `repository.url` so the two registries
+    cannot drift to different homes for the same project.
+    """
+    tomllib = pytest.importorskip("tomllib" if sys.version_info >= (3, 11) else "tomli")
+    config = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+
+    urls = config["project"].get("urls", {})
+    assert urls, "pyproject declares no [project.urls]; the PyPI page would have no links"
+
+    repo_url = urls.get("Repository") or urls.get("Homepage")
+    assert repo_url, f"no Repository or Homepage URL among {sorted(urls)}"
+
+    npm_repo = _package_json()["repository"]["url"]
+    # npm spells it `git+https://...git`; strip to compare the same thing.
+    normalised = npm_repo.removeprefix("git+").removesuffix(".git")
+    assert repo_url.rstrip("/") == normalised, (
+        f"pyproject points at {repo_url} but package.json points at {normalised}"
+    )

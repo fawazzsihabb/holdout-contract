@@ -18,6 +18,12 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 
+[project.urls]
+Homepage = "https://github.com/fawazzsihabb/holdout-contract"
+Repository = "https://github.com/fawazzsihabb/holdout-contract"
+Issues = "https://github.com/fawazzsihabb/holdout-contract/issues"
+Releases = "https://github.com/fawazzsihabb/holdout-contract/releases"
+
 [project.optional-dependencies]
 evaluate = ["numpy>=1.24"]
 chem = ["rdkit>=2026.9.1"]
