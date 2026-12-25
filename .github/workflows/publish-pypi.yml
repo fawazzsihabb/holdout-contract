@@ -13,6 +13,17 @@ on:
   push:
     tags:
       - "v*"
+  # Re-run a release without minting a new version. Needed because a first
+  # publish can fail for reasons that have nothing to do with the code -- an
+  # npm trusted-publisher config that expired, a workflow-filename mismatch,
+  # a registry outage -- and neither registry lets you re-upload a version,
+  # so without this the only recovery is a pointless version bump.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish, e.g. v0.1.0"
+        required: true
+        type: string
 
 # Deny everything by default; each job opts in to exactly what it needs.
 permissions: {}
@@ -26,6 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
 
       - uses: actions/setup-python@v7
@@ -52,9 +64,11 @@ jobs:
         # tests/test_release.py already pins pyproject == package.json ==
         # __version__ to each other. This pins all three to the git tag, which
         # is the one thing a test inside the repo cannot see.
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           declared="$(python -c 'import holdout_contract; print(holdout_contract.__version__)')"
-          tag="${GITHUB_REF_NAME#v}"
+          tag="${RELEASE_TAG#v}"
           if [ "$declared" != "$tag" ]; then
             echo "::error::tag v$tag does not match declared version $declared"
             exit 1

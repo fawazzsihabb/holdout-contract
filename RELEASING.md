@@ -54,6 +54,12 @@ PyPI supports **pending publishers**, so you can register before the project exi
 
 3. **Push a tag.** On success the pending publisher converts to a normal one.
 
+### If a publish fails
+
+Neither registry lets you re-upload a version, so a failed first publish must not force a version bump. Both workflows accept a manual run: **Actions → Publish to PyPI / Publish to npm → Run workflow**, and give it the existing tag (`v0.1.0`). It checks that tag out and republishes from it.
+
+Fix the cause first — the two below are the usual ones.
+
 **If it fails with `invalid-pending-publisher`:** the cause is almost always that the `environment:` string in `publish-pypi.yml` and the *Environment name* on PyPI disagree. It is not an ordering problem — the GitHub environment does not need to pre-exist.
 
 **Rehearsing on TestPyPI** (optional): register a separate pending publisher at test.pypi.org — the first field is labelled *TestPyPI Project Name* there — use a different environment name, and add `repository-url: https://test.pypi.org/legacy/` to the publish step.

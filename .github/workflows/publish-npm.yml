@@ -13,6 +13,17 @@ on:
   push:
     tags:
       - "v*"
+  # Re-run a release without minting a new version. Needed because a first
+  # publish can fail for reasons that have nothing to do with the code -- an
+  # npm trusted-publisher config that expired, a workflow-filename mismatch,
+  # a registry outage -- and neither registry lets you re-upload a version,
+  # so without this the only recovery is a pointless version bump.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish, e.g. v0.1.0"
+        required: true
+        type: string
 
 permissions: {}
 
@@ -26,6 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
 
       - uses: actions/setup-node@v7
@@ -61,9 +73,11 @@ jobs:
           pytest -q
 
       - name: Check the tag matches the declared version
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           declared="$(node -p "require('./package.json').version")"
-          tag="${GITHUB_REF_NAME#v}"
+          tag="${RELEASE_TAG#v}"
           if [ "$declared" != "$tag" ]; then
             echo "::error::tag v$tag does not match package.json version $declared"
             exit 1
